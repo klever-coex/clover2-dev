@@ -3,7 +3,7 @@ repositories:
   clover2:
     type: git
     url: https://github.com/klever-coex/clover2.git
-    version: v0.2.0
+    version: 9c8aa6440711f0481d021b1afaeb78b39ff08a33
   clover2-sim:
     type: git
     url: https://github.com/klever-coex/clover2-sim.git
