@@ -8,3 +8,7 @@ repositories:
     type: git
     url: https://github.com/klever-coex/clover2-sim.git
     version: fsp-2026
+  web_video_server:
+    type: git
+    url: https://github.com/RobotWebTools/web_video_server.git
+    version: ros2
