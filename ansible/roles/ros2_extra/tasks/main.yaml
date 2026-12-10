@@ -9,6 +9,7 @@
       - "ros-{{ ros_distro }}-image-geometry"
       - "ros-{{ ros_distro }}-image-view"
       - "ros-{{ ros_distro }}-tf-transformations"
+      - "ros-{{ ros_distro }}-async-web-server-cpp"
       - "nlohmann-json3-dev"
     state: present
   tags:
