@@ -9,6 +9,10 @@ variable "USE_REGISTRY_CONTEXTS" {
   default = true
 }
 
+variable "PUSH_BY_DIGEST" {
+  default = false
+}
+
 variable "LOCAL_CACHE" {
   default = ""
 }
@@ -27,13 +31,14 @@ variable "LABELS" {
 variable "PLATFORMS" {
   default = [
     "linux/amd64",
+    "linux/arm64",
   ]
 }
 
 # Image tags generator
 function "tagged" {
   params = [name]
-  result = compact([
+  result = PUSH_BY_DIGEST ? ["${REGISTRY}${name}"] : compact([
     "${REGISTRY}${name}:${CLOVER2_DEV_GIT_HASH}",
 
     # For master build have dirty version and latest tag
@@ -60,6 +65,9 @@ function "ctx" {
 target "_base" {
   context = "."
   labels = LABELS
+  platforms = PLATFORMS
+  # Regular builds rely on bake's --push flag; digest builds are merged into manifests later
+  output = PUSH_BY_DIGEST ? ["type=image,push-by-digest=true,name-canonical=true,push=true"] : []
 
   args = {
     CLOVER2_DEV_GIT_HASH = "${CLOVER2_DEV_GIT_HASH}"

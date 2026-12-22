@@ -33,26 +33,102 @@ jobs:
 
   docker:
     needs: detect-mode
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runs-on }}
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
+        target: [base, core-devel]
+        arch: [amd64, arm64]
         include:
           - target: base
             needs-source: false
           - target: core-devel
             needs-source: true
+          - arch: amd64
+            runs-on: ubuntu-24.04
+          - arch: arm64
+            runs-on: ubuntu-24.04-arm
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/docker-bake
+        id: bake
         with:
           target: ${{ matrix.target }}
           needs-source: ${{ matrix.needs-source }}
           build-mode: ${{ needs.detect-mode.outputs.build_mode }}
           git-hash: ${{ needs.detect-mode.outputs.git_hash }}
           version: ${{ needs.detect-mode.outputs.version }}
-          push: ${{ github.event_name != 'pull_request' }}
+          platform: linux/${{ matrix.arch }}
+          cache-scope: ${{ matrix.target }}-${{ matrix.arch }}
+          push: ${{ env.PUSH }}
+          push-by-digest: ${{ env.PUSH }}
+
+      - name: Export image digests
+        if: env.PUSH == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          digest_dir="$RUNNER_TEMP/digests/${{ matrix.arch }}"
+          mkdir -p "$digest_dir"
+
+          while IFS=$'\t' read -r target repository digest; do
+            printf '%s@%s\n' "$repository" "$digest" > "$digest_dir/$target"
+          done < <(
+            jq -r '
+              to_entries[]
+              | select(
+                  .value["image.name"] != null
+                  and .value["containerimage.digest"] != null
+                )
+              | [.key, .value["image.name"], .value["containerimage.digest"]]
+              | @tsv
+            ' <<'BUILD_METADATA'
+          ${{ steps.bake.outputs.metadata }}
+          BUILD_METADATA
+          )
+
+          if [[ ! -s "$digest_dir/${{ matrix.target }}" ]]; then
+            echo "No digest found for ${{ matrix.target }} in bake metadata" >&2
+            exit 1
+          fi
+
+      - name: Upload image digests
+        if: env.PUSH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.target }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: [detect-mode, docker]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download image digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - uses: ./.github/actions/docker-merge
+        with:
+          bake-target: default
+          build-mode: ${{ needs.detect-mode.outputs.build_mode }}
+          git-hash: ${{ needs.detect-mode.outputs.git_hash }}
+          version: ${{ needs.detect-mode.outputs.version }}
+          digest-path: ${{ runner.temp }}/digests
