@@ -32,6 +32,20 @@ inputs:
     description: Clone repos to build
     type: boolean
     default: true
+  platform:
+    description: Single platform to build (e.g. linux/arm64); defaults to PLATFORMS from the bake file
+    type: string
+    required: false
+    default: ''
+  push-by-digest:
+    description: Push untagged images by digest for a later manifest merge (requires push)
+    required: false
+    default: 'false'
+
+outputs:
+  metadata:
+    description: Buildx Bake result metadata (only set when pushing)
+    value: ${{ steps.build-push.outputs.metadata }}
 
 runs:
   using: composite
@@ -60,6 +74,7 @@ runs:
         provenance: false
         builder: ${{ steps.setup.outputs.builder-name }}
         set: |
+          ${{ inputs.platform && format('*.platform={0}', inputs.platform) || '' }}
           *.cache-from=type=gha,scope=clover2-dev-${{ inputs.cache-scope || inputs.target }}
         vars: |
           REGISTRY=ghcr.io/${{ github.repository_owner }}/clover2-dev/
@@ -69,15 +84,18 @@ runs:
           USE_REGISTRY_CONTEXTS=false
 
     - name: Build and push ${{ inputs.target }}
+      id: build-push
       if: ${{ inputs.push == 'true' }}
       uses: docker/bake-action@v7
       with:
         source: .
         files: docker/docker-bake.hcl
         targets: ${{ inputs.target }}
-        push: true
+        # --push would override the push-by-digest output from the bake file
+        push: ${{ inputs.push-by-digest != 'true' }}
         builder: ${{ steps.setup.outputs.builder-name }}
         set: |
+          ${{ inputs.platform && format('*.platform={0}', inputs.platform) || '' }}
           *.cache-from=type=gha,scope=clover2-dev-${{ inputs.cache-scope || inputs.target }}
           *.cache-to=type=gha,scope=clover2-dev-${{ inputs.cache-scope || inputs.target }},mode=max
         vars: |
@@ -86,3 +104,4 @@ runs:
           CLOVER2_DEV_GIT_HASH=${{ inputs.git-hash }}
           CLOVER2_DEV_VERSION=${{ inputs.version }}
           USE_REGISTRY_CONTEXTS=false
+          PUSH_BY_DIGEST=${{ inputs.push-by-digest }}
